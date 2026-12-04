@@ -205,6 +205,7 @@ svg text{font-family:Inter,sans-serif;font-size:11px;fill:var(--faint);font-vari
     <a href="#nodes" data-v="nodes">Nodes</a>
     <a href="#models" data-v="models">Models</a>
     <a href="#process" data-v="process">Process</a>
+    <a href="#portfolios" data-v="portfolios">Portfolios</a>
   </nav>
   <div class="status" id="status"><span class="dot"></span><span class="txt">Loading</span></div>
   <button class="iconbtn" id="theme" type="button" aria-label="Switch light or dark theme"></button>
@@ -557,7 +558,7 @@ function summary() {
   return `<section class="sec" style="margin-top:28px"><h1>${esc(head)}</h1>
     <p class="sub">Calls from the ${esc(dlabel(D.as_of, true))} close. Warnings on holdings come first, then the best buy ideas, each with its reasoning.</p>
     ${A.length ? `<div class="sechead" style="margin-top:24px"><h2>Needs attention</h2><span class="mute" style="font-size:13px">${red ? `${red} sell call${red > 1 ? 's' : ''}` : 'cautions'}</span></div><div class="acts">${A.map(a => actCard(a, a.lvl)).join('')}</div>`
-      : held ? '' : `<div class="empty" style="margin-top:20px">No holdings set, so there's nothing to warn about. Add positions on the Holdings tab of your sheet and they're checked first every day.</div>`}
+      : held ? '' : `<div class="empty" style="margin-top:20px">No holdings set, so there's nothing to warn about. Add positions on the Holdings tab of ${D.settings?.sheet_url ? `<a href="${esc(D.settings.sheet_url)}" target="_blank" rel="noopener">your sheet</a>` : 'your sheet'} and they're checked first every day.</div>`}
     <div class="sechead" style="margin-top:28px"><h2>Buy ideas</h2><span class="mute" style="font-size:13px">${esc(I.level)} · ranked by confidence × size of move, 1-month view</span></div>
     ${I.list.length ? `<div class="acts">${I.list.map(x => actCard({...x, act: 'Consider buying', by: I.by}, 'up')).join('')}</div>` : '<div class="empty">No buy calls today. Waiting is a valid call.</div>'}
   </section>${scoreCards()}`;
@@ -592,17 +593,67 @@ function vProcess() {
   return `<h1>Process</h1><p class="sub">The path every stock takes, stage by stage: how many names arrive, how many pass, what was set aside and why, and how each stage is performing. Below that, the health checks and every setting you control.</p>
   <section class="sec"><div class="flow">${P.map((s, i) => (i ? '<div class="link"></div>' : '') + stageCard(s)).join('')}</div></section>
   ${H ? `<section class="sec"><div class="sechead"><h2>Health checks</h2><span class="mute" style="font-size:13px">${esc(HWORD[H.overall])}</span></div>
-    <div class="scroll"><table class="htab"><tbody>${H.checks.map(c => `<tr><td style="width:24px"><span class="dot ${HST[c.state]}"></span></td><td><b>${esc(c.label)}</b></td><td>${esc(c.reading)}${c.detail ? `<div class="mute" style="font-size:13px">${esc(c.detail)}</div>` : ''}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
+    <div class="scroll"><table class="htab"><tbody>${H.checks.map(c => `<tr><td style="width:24px"><span class="dot ${HST[c.state]}"></span></td><td><b>${esc(c.label)}</b></td><td>${esc(c.reading)}${c.detail ? `<div class="mute" style="font-size:13px">${esc(c.detail)}</div>` : ''}${c.url ? `<div style="font-size:13px"><a href="${esc(c.url)}" target="_blank" rel="noopener">Open the alert on GitHub →</a></div>` : ''}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
   ${runsBlock()}
   <section class="sec"><div class="sechead"><h2>Settings</h2><span class="mute" style="font-size:13px">Read-only here. Change them in the repository so every change is versioned, or ask Claude.</span></div>
     <div class="cards" style="grid-template-columns:repeat(auto-fill,minmax(320px,1fr))">
-      <div class="panel" style="padding:16px"><h3>Schedule & sources</h3><div class="kv" style="margin-top:10px"><span>Daily run</span><span>${esc(cronPT(S.schedule_utc)) || '—'}</span><span>Watchlist & holdings</span><span>${esc(S.watchlist || '')}</span><span>Dashboard refresh</span><span>Weekdays at 4:47 PM Pacific</span></div><div class="mute" style="font-size:12px;margin-top:8px">.github/workflows/daily.yml</div></div>
+      <div class="panel" style="padding:16px"><h3>Schedule & sources</h3><div class="kv" style="margin-top:10px"><span>Daily run</span><span>${esc(cronPT(S.schedule_utc)) || '—'}</span><span>Watchlist & holdings</span><span>${S.sheet_url ? `<a href="${esc(S.sheet_url)}" target="_blank" rel="noopener">Google Sheet ↗</a><br><span class="mute" style="font-size:12px">the one place to add or remove positions</span>` : esc(S.watchlist || '')}</span><span>Dashboard refresh</span><span>Weekdays at 4:47 PM Pacific</span></div><div class="mute" style="font-size:12px;margin-top:8px">.github/workflows/daily.yml</div></div>
       ${(S.models || []).length ? `<div class="panel" style="padding:16px"><h3>Models</h3><div class="kv" style="margin-top:10px">${S.models.map(m => `<span>${esc(m.model_id)}</span><span>${esc(TIER(m.kind))} · ${esc(m.role || '')}${m.llm ? ' · ' + esc(m.llm) : ''}${m.enabled === false ? ' · off' : ''}</span>`).join('')}</div><div class="mute" style="font-size:12px;margin-top:8px">config/models.toml</div></div>` : ''}
       ${(S.sections || []).map(x => `<div class="panel" style="padding:16px"><h3>${esc(x.table[0].toUpperCase() + x.table.slice(1))}</h3><div class="kv" style="margin-top:10px">${x.items.map(([k, v]) => `<span>${esc(k.replace(/_/g, ' '))}</span><span class="num">${esc(val(v))}</span>`).join('')}</div><div class="mute" style="font-size:12px;margin-top:8px">${esc(x.file)} [${esc(x.table)}]</div></div>`).join('')}
     </div></section>`;
 }
 function mountProcess() {
   (D.process || []).forEach(s => { const el = document.querySelector(`[data-pspark="${s.key}"]`); if (el && s.daily) spark(el, s.daily.map(d => d[1] ? d[2] / d[1] : null)); });
+}
+
+/* ---------- plug-in portfolios (separate from the evaluator views) ---------- */
+let pfSel = store.get('me-pf');
+const ACT = {sell: 'sell', trim: 'sell', buy: 'buy', add: 'buy'};
+function vPortfolios(id) {
+  const P = D.portfolios || [];
+  if (!P.length) return `<h1>Portfolios</h1><div class="empty sec"><b>No portfolios plugged in yet</b>Each portfolio is its own Google Sheet (a Policy tab and a Transactions tab). Plug one in on the Portfolios tab of ${D.settings?.sheet_url ? `<a href="${esc(D.settings.sheet_url)}" target="_blank" rel="noopener">your control sheet</a>` : 'your control sheet'} and it shows here after the next run, with its holdings, today's advice and its value over time.</div>`;
+  const p = P.find(x => x.portfolio_id === id) || P.find(x => x.portfolio_id === pfSel) || P[0];
+  const pol = p.policy || {}, edge = fin(p.ret) && fin(p.bench_ret) ? p.ret - p.bench_ret : null;
+  const invested = fin(p.value) && fin(p.cash) ? p.value - p.cash : null;
+  const FRACK = new Set(['min_confidence', 'max_position', 'max_sector', 'cash_reserve', 'stop_loss', 'take_profit']);
+  const HZ = {10: '2 weeks', 20: '1 month', 60: '3 months'};
+  const polVal = (k, v) => Array.isArray(v) ? v.join(', ') : typeof v === 'boolean' ? (v ? 'yes' : 'no') : FRACK.has(k) && fin(v) ? pct(v, 0, false)
+    : k === 'horizon' ? (HZ[v] || v + ' days') : ['min_trade', 'commission', 'borrowing_limit'].includes(k) && fin(v) ? money(v, 0) : v;
+  const polChips = Object.entries(pol).filter(([k, v]) => !['name', 'owner', 'instructions'].includes(k) && v !== null && v !== '' && !(Array.isArray(v) && !v.length) && typeof v !== 'object' || (Array.isArray(v) && v.length && !['instructions'].includes(k)))
+    .map(([k, v]) => `<span class="chip">${esc(k.replace(/_/g, ' '))}: ${esc(polVal(k, v))}</span>`).join('');
+  return `<div class="sechead" style="align-items:center"><h1>${esc(p.name)}</h1>
+    ${P.length > 1 ? `<div class="seg" role="group" aria-label="Portfolio">${P.map(x => `<button type="button" data-pf="${esc(x.portfolio_id)}" aria-pressed="${x.portfolio_id === p.portfolio_id}">${esc(x.name)}${x.active ? '' : ' (off)'}</button>`).join('')}</div>` : ''}</div>
+  <p class="sub">${[p.account_type, p.style, p.owner ? 'owner ' + p.owner : ''].filter(Boolean).map(esc).join(' · ')}${p.as_of ? ` · as of the ${esc(dlabel(p.as_of, true))} close` : ''}. Positions come from this portfolio's own sheet; the advice applies its policy to the evaluator's calls.</p>
+  ${polChips ? `<div class="chips" style="margin-top:10px">${polChips}</div>` : ''}
+  ${pol.instructions ? `<blockquote class="panel" style="margin:12px 0 0;padding:12px 16px;font-size:14px;white-space:pre-line;border-left:3px solid var(--acc)"><span class="mute" style="font-size:12px">Policy instructions</span><br>${esc(pol.instructions)}</blockquote>` : ''}
+  <div class="kpis" style="margin-top:22px">
+    <div class="kpi"><div class="l">Value</div><div class="v">${money(p.value, 0) || '—'}</div><div class="d mute">CAD</div></div>
+    <div class="kpi"><div class="l">Invested</div><div class="v">${money(invested, 0) || '—'}</div><div class="d mute">${p.holdings.length} positions</div></div>
+    <div class="kpi"><div class="l">Cash</div><div class="v">${money(p.cash, 0) || '—'}</div><div class="d mute">${fin(p.cash) && p.value ? pct(p.cash / p.value, 0, false) + ' of value' : ''}</div></div>
+    <div class="kpi"><div class="l">Since ${esc(dlabel(p.series?.[0]?.[0]))}</div><div class="v ${tone(p.ret)}">${pct(p.ret) || '—'}</div><div class="d ${tone(edge)}">${fin(edge) ? `${edge > 0 ? '+' : ''}${(edge * 100).toFixed(1)} pts vs XIU` : ''}</div></div>
+  </div>
+  ${p.series?.length > 1 ? `<section class="sec"><div class="sechead"><h2>Value over time</h2><span class="mute" style="font-size:13px">Dotted: XIU over the same days, scaled to the starting value</span></div><div class="fig" id="pfchart" style="height:260px"></div></section>` : ''}
+  <section class="sec"><div class="sechead"><h2>Today's advice</h2><span class="mute" style="font-size:13px">${p.advice_as_of ? esc(dlabel(p.advice_as_of, true)) : ''}</span></div>
+    ${p.advice.filter(a => a.action !== 'pass').length ? `<div class="acts">${p.advice.filter(a => a.action !== 'pass').map(a => { const t = D.bySym[a.symbol];
+      return `<div class="act ${ACT[a.action] === 'sell' ? 'red' : ACT[a.action] === 'buy' ? 'up' : ''}" ${t ? `data-go="${esc(slug(a.symbol))}"` : ''}>
+        <div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><span class="do">${esc(a.action[0].toUpperCase() + a.action.slice(1))}${a.shares ? ` ${num(a.shares, 0)} sh` : ''}</span><b>${esc(short(a.symbol))}</b></div>
+        <div class="num" style="font-size:14px">${fin(a.price) ? `at about ${money(a.price)}` : ''}${a.value_cad ? ` · ${money(a.value_cad, 0)}` : ''}${fin(a.confidence) ? ` · ${Math.round(a.confidence * 100)}% confidence` : ''}</div>
+        ${(a.reasons || []).length ? `<div class="why">${a.reasons.map(esc).join(' · ')}</div>` : ''}
+        ${(a.flags || []).length ? `<div class="chips">${a.flags.map(f => `<span class="chip caution">${esc(f)}</span>`).join('')}</div>` : ''}
+        ${a.review ? `<div class="mute" style="font-size:12px">Claude review: ${esc(a.review)}${a.proposed_action && (a.proposed_action !== a.action || a.proposed_shares !== a.shares) ? ` (rules proposed ${esc(a.proposed_action)}${a.proposed_shares ? ' ' + num(a.proposed_shares, 0) + ' sh' : ''})` : ''}${a.review_note ? '. ' + esc(a.review_note) : ''}</div>` : ''}
+      </div>`; }).join('')}</div>` : '<div class="empty">No trades advised today. Holding is a valid call.</div>'}
+  </section>
+  <section class="sec"><div class="sechead"><h2>Holdings</h2></div>
+    ${p.holdings.length ? `<div class="scroll"><table class="mtab"><thead><tr><th>Ticker</th><th>Shares</th><th>Cost base</th><th>Price</th><th>Value (CAD)</th><th>Gain</th><th>Weight</th></tr></thead><tbody>
+      ${p.holdings.map(h => `<tr ${D.bySym[h.symbol] ? `class="row" tabindex="0" data-go="${esc(slug(h.symbol))}" style="cursor:pointer"` : ''}><td><b>${esc(short(h.symbol))}</b> <span class="mute">${esc(D.bySym[h.symbol]?.name || '')}</span></td><td class="num">${num(h.shares, 0)}</td><td class="num">${money(h.acb)}</td><td class="num">${money(h.price)}${h.currency && h.currency !== 'CAD' ? ' ' + esc(h.currency) : ''}</td><td class="num">${money(h.value_cad, 0)}</td><td class="num ${tone(h.gain)}">${pct(h.gain)}</td><td class="num">${pct(h.weight, 0, false)}</td></tr>`).join('')}
+    </tbody></table></div>` : '<div class="empty">All cash.</div>'}
+  </section>`;
+}
+function mountPortfolio() {
+  const P = D.portfolios || [], el = document.getElementById('pfchart'); if (!el) return;
+  const id = (location.hash.match(/^#pf-(.+)$/) || [])[1];
+  const p = P.find(x => x.portfolio_id === id) || P.find(x => x.portfolio_id === pfSel) || P[0];
+  areaChart(el, p.series.map(r => r[0]), p.series.map(r => r[1]), {ma: p.bench_series, label: `${p.name} value, with XIU scaled to the same start`});
 }
 
 /* ---------- views ---------- */
@@ -640,7 +691,7 @@ function vOverview() {
 
   ${funnelBlock()}
   <section class="sec">
-    <div class="sechead"><h2>${held.length ? 'Holdings' : 'Watchlist'}</h2><span class="mute" style="font-size:13px">6-month price with 50-day average · sell watch on all</span></div>
+    <div class="sechead"><h2>${held.length ? 'Holdings' : 'Watchlist'}</h2><span class="mute" style="font-size:13px">6-month price with 50-day average${D.settings?.sheet_url ? ` · <a href="${esc(D.settings.sheet_url)}" target="_blank" rel="noopener">edit positions in the Sheet ↗</a>` : ''}</span></div>
     <div class="cards">${watch.map(card).join('')}</div>
   </section>
 
@@ -990,14 +1041,15 @@ function route() {
   const h = location.hash.slice(1) || 'overview';
   if (h.startsWith('t-')) return {v: 'ticker', t: D.bySlug[h.slice(2)]};
   if (h.startsWith('node-')) return {v: 'nodes', node: h.slice(5)};
-  return {v: ['overview', 'tickers', 'nodes', 'models', 'process'].includes(h) ? h : 'overview'};
+  if (h.startsWith('pf-')) return {v: 'portfolios', pf: h.slice(3)};
+  return {v: ['overview', 'tickers', 'nodes', 'models', 'process', 'portfolios'].includes(h) ? h : 'overview'};
 }
 let lastView = '';
 function render() {
   const r = route();
   document.querySelectorAll('nav.tabs a').forEach(a => { if (a.dataset.v === (r.v === 'ticker' ? 'tickers' : r.v)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   const v = $('#view');
-  v.innerHTML = (r.v === 'overview' ? vOverview() : r.v === 'ticker' ? vTicker(r.t) : r.v === 'tickers' ? vTickers() : r.v === 'nodes' ? vNodes(r.node) : r.v === 'process' ? vProcess() : vModels()) + footer();
+  v.innerHTML = (r.v === 'overview' ? vOverview() : r.v === 'ticker' ? vTicker(r.t) : r.v === 'tickers' ? vTickers() : r.v === 'nodes' ? vNodes(r.node) : r.v === 'process' ? vProcess() : r.v === 'portfolios' ? vPortfolios(r.pf) : vModels()) + footer();
   if (r.v === 'overview') {
     const b = D.bench; if (b) { const n = Math.min(252, b.prices.c.length); areaChart($('#mkt'), b.prices.d.slice(-n), b.prices.c.slice(-n), {ma: sma(b.prices.c, 200).slice(-n), label: 'S&P/TSX Composite, 1 year, with 200-day average'}); }
     document.querySelectorAll('[data-spark]').forEach(el => { const t = D.bySym[el.dataset.spark], P = t.prices; const n = Math.min(126, P.c.length); spark(el, P.c.slice(-n), {overlay: sma(P.c, 50).slice(-n)}); });
@@ -1005,6 +1057,7 @@ function render() {
   if (r.v === 'ticker') { mountTicker(r.t || D.tickers[0]); paintReview(); }
   if (r.v === 'models') mountModels();
   if (r.v === 'process') mountProcess();
+  if (r.v === 'portfolios') mountPortfolio();
   if (r.v === 'nodes' && r.node && lastView !== location.hash) document.getElementById('node-' + r.node)?.scrollIntoView({block: 'start'});
   if (lastView !== location.hash && !(r.v === 'nodes' && r.node)) scrollTo(0, 0);
   lastView = location.hash;
@@ -1017,6 +1070,7 @@ document.addEventListener('click', e => {
   const g = e.target.closest('[data-grp]'); if (g) { tGroup = g.dataset.grp; store.set('me-group', tGroup); render(); return; }
   const s = e.target.closest('th[data-sort]'); if (s) { const k = s.dataset.sort; tSort = tSort.k === k ? {k, dir: -tSort.dir} : {k, dir: k === 'sym' ? 1 : -1}; render(); return; }
   const rg = e.target.closest('[data-range]'); if (rg) { chartState.range = +rg.dataset.range; store.set('me-range', rg.dataset.range); render(); return; }
+  const pfb = e.target.closest('[data-pf]'); if (pfb) { pfSel = pfb.dataset.pf; store.set('me-pf', pfSel); location.hash = 'pf-' + pfSel; return; }
   const fs = e.target.closest('[data-fst]'); if (fs) { fStage = +fs.dataset.fst; render(); return; }
   const tg = e.target.closest('[data-tog]'); if (tg) { chartState[tg.dataset.tog] = !chartState[tg.dataset.tog]; render(); return; }
 });
