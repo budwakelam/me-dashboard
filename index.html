@@ -174,6 +174,7 @@ svg text{font-family:Inter,sans-serif;font-size:11px;fill:var(--faint);font-vari
 .hbar b{font-weight:600}.hbar .why{color:var(--mute);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hbar.amber{border-color:color-mix(in srgb,var(--warn) 45%,transparent)}.hbar.red{border-color:color-mix(in srgb,var(--down) 50%,transparent)}
 .dot.info{background:var(--acc)}
+.pfpick{display:flex;align-items:center;gap:10px;margin-top:18px;font-size:14px}.pfpick select{padding:8px 12px;border-radius:10px;border:1px solid var(--line2);background:var(--bg);font-weight:500;max-width:100%}
 .acts{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
 .act{display:flex;flex-direction:column;gap:8px;text-align:left;padding:16px;border-radius:14px;border:1px solid var(--line);background:var(--bg);cursor:pointer}
 .act:hover{border-color:var(--line2)}.act.red{border-left:3px solid var(--down)}.act.amber{border-left:3px solid var(--warn)}.act.up{border-left:3px solid var(--up)}
@@ -194,6 +195,9 @@ svg text{font-family:Inter,sans-serif;font-size:11px;fill:var(--faint);font-vari
 .htab td{text-align:left;vertical-align:top;white-space:normal}
 @media(max-width:800px){.stage{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:700px){.status .txt{display:none}.minis{grid-template-columns:minmax(0,1fr)}.bar{gap:10px}.brand span{display:none}nav.tabs{justify-content:flex-start}nav.tabs a{padding:8px 10px}td,th{padding:8px 6px;font-size:13px}.hide-s{display:none}.nbody{padding-left:4px}}
+.howto summary{cursor:pointer;list-style:none;padding:16px 18px}.howto summary::-webkit-details-marker{display:none}
+.howto .md{padding:0 18px 18px;max-width:80ch}.howto .md h3{margin:22px 0 6px}.howto .md p,.howto .md li{color:var(--ink);line-height:1.6}
+.howto .md ul,.howto .md ol{padding-left:22px}.howto .md li{margin:4px 0}
 </style>
 
 <div id="app">
@@ -257,6 +261,8 @@ async function load() {
   D.bySym = {}; D.bySlug = {};
   for (const t of D.tickers) { D.bySym[t.symbol] = t; D.bySlug[slug(t.symbol)] = t; if (t.history) HIST[t.symbol] = t.history; }
   D.bench = D.benchmarks[0] || null;
+  // The Judge's Portfolio is the evaluator's own paper book, shown alongside the owner's portfolios.
+  if (D.judge_book) D.portfolios = [...(D.portfolios || []).filter(p => p.portfolio_id !== D.judge_book.portfolio_id), D.judge_book];
 }
 async function history(t) {
   if (HIST[t.symbol]) return HIST[t.symbol];
@@ -502,24 +508,48 @@ function whyOf(t, p) {
   const s = bits.join(' ');
   return s.length > 260 ? s.slice(0, 257) + '…' : s;
 }
+/* The Overview is for one portfolio at a time (or the plain watchlist when none is chosen). */
+let ovPf = store.get('me-ovpf');
+function ovPortfolio() {
+  const P = D.portfolios || []; if (!P.length || ovPf === 'none') return null;
+  return P.find(p => p.portfolio_id === ovPf) || P.find(p => p.active) || P[0];
+}
+function heldTickers() {
+  const p = ovPortfolio();
+  if (!p) return D.tickers.filter(t => t.group === 'held');
+  return p.holdings.map(h => D.bySym[h.symbol]).filter(Boolean);
+}
+function pfPicker() {
+  const P = D.portfolios || []; if (!P.length) return '';
+  const cur = ovPortfolio();
+  return `<label class="pfpick"><span class="mute">Overview for</span> <select id="ovpf" aria-label="Portfolio">${P.map(p => `<option value="${esc(p.portfolio_id)}" ${cur && cur.portfolio_id === p.portfolio_id ? 'selected' : ''}>${esc(p.name)}${p.active ? '' : ' (off)'}</option>`).join('')}<option value="none" ${cur ? '' : 'selected'}>Watchlist only (no portfolio)</option></select></label>`;
+}
 function attention() {
-  const held = D.tickers.filter(t => t.group === 'held'), out = [];
+  const held = heldTickers(), out = [], pf = ovPortfolio();
   for (const t of held) {
     const pc = projCalls(t), fresh = pc.calls.filter(p => p.as_of === D.as_of || pc.level === 1), p = mid(fresh);
     const fr = D.funnel?.rows?.find(r => r.symbol === t.symbol);
     const drop = (t.last?.chg_1d ?? 0) <= -(D.thresholds?.big_move ?? 0.03);
     const downs = t.readings.filter(r => r.tone === 'down').length;
     let lvl = null, act = '';
-    if (p && p.action === 'sell') { lvl = 'red'; act = pc.level === 2 ? 'Consider selling' : 'Review: Level 2 says sell'; }
+    const adv = pf?.advice?.find(a => a.symbol === t.symbol && (a.action === 'sell' || a.action === 'trim'));
+    if (adv) { lvl = 'red'; act = `${adv.action === 'sell' ? 'Sell' : 'Trim'}${adv.shares ? ' ' + num(adv.shares, 0) + ' sh' : ''}`; }
+    else if (p && p.action === 'sell') { lvl = 'red'; act = pc.level === 2 ? 'Consider selling' : 'Review: Level 2 says sell'; }
     else if (fr && fr.stage >= 2 && /warn|sell|risk/i.test(`${fr.screen?.verdict} ${fr.screen?.direction}`)) { lvl = 'amber'; act = 'Warning from the AI screen'; }
     else if (p && p.direction === 'down') { lvl = 'amber'; act = 'Projected lower'; }
     else if (drop || downs >= 3) { lvl = 'amber'; act = drop ? `Fell ${pct(t.last.chg_1d, 1, false).replace('-', '')} today` : 'Several signals turned down'; }
-    if (lvl) out.push({t, lvl, act, p, by: pc.by});
+    if (lvl) out.push({t, lvl, act, p, by: adv ? `${pf.name} policy` : pc.by, adv});
   }
   return out.sort((a, b) => (a.lvl === 'red' ? 0 : 1) - (b.lvl === 'red' ? 0 : 1));
 }
 function ideas() {
-  const pool = D.tickers.filter(t => t.group !== 'held' && t.group !== 'dormant');
+  const pf = ovPortfolio(), heldSet = new Set(heldTickers().map(t => t.symbol));
+  const avoid = new Set(pf?.policy?.avoid_tickers || []), avoidSec = new Set(pf?.policy?.avoid_sectors || []);
+  const pool = D.tickers.filter(t => !heldSet.has(t.symbol) && t.group !== 'dormant' && !avoid.has(t.symbol) && !avoidSec.has(t.sector)
+    && (pf?.policy?.allow_us !== false || /\.(TO|V|NE|CN)$/.test(t.symbol)));
+  const adv = (pf?.advice || []).filter(a => (a.action === 'buy' || a.action === 'add') && D.bySym[a.symbol]);
+  if (adv.length) return {by: `${pf.name} policy`, level: `Advice for ${pf.name}, from its policy and the evaluator's calls`,
+    list: adv.map(a => { const t = D.bySym[a.symbol]; return {t, p: mid(projCalls(t).calls), adv: a, act: `${a.action === 'add' ? 'Add' : 'Buy'}${a.shares ? ' ' + num(a.shares, 0) + ' sh' : ''}`}; })};
   const pick = (model, max) => pool.map(t => { const c = (t.predictions?.latest || []).filter(p => p.model_id === model && p.as_of === D.as_of);
       const p = mid(c); return p && p.action === 'buy' ? {t, p, score: (p.confidence || 0) * Math.abs(p.expected_move_pct || 0)} : null; })
     .filter(Boolean).sort((a, b) => b.score - a.score).slice(0, max);
@@ -533,7 +563,8 @@ function actCard(x, kind) {
     <div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><span class="do">${esc(x.act)}</span><span><b>${esc(short(t.symbol))}</b> <span class="mute num">${num(t.last?.close)}</span></span></div>
     <div class="mute" style="font-size:13px;margin-top:-6px">${esc(t.name)}</div>
     <div style="font-size:14px">${x.p ? callLine(x.p, t) : '<span class="mute">No projection yet</span>'}</div>
-    <div class="why">${esc(whyOf(t, x.p)) || 'No reasoning recorded.'}</div>
+    <div class="why">${esc(x.adv?.reasons?.length ? x.adv.reasons.join(' · ') : whyOf(t, x.p)) || 'No reasoning recorded.'}</div>
+    ${x.adv?.flags?.length ? `<div class="chips">${x.adv.flags.map(f => `<span class="chip caution">${esc(f)}</span>`).join('')}</div>` : ''}
     ${x.by ? `<div class="mute" style="font-size:12px">${esc(x.by)} · ${esc(TIER((D.models.find(m => m.model_id === x.by) || {}).kind))}</div>` : ''}
   </button>`;
 }
@@ -551,16 +582,16 @@ function scoreCards() {
       <div class="mute num" style="font-size:12px;margin-top:4px">${c.proven ? `Proven: ${c.graded} graded calls` : `Unproven: ${c.graded} of ${c.need} graded calls`}${fin(c.backfill_hit_rate) ? ` · 3-yr backfill ${pct(c.backfill_hit_rate, 0, false)}` : ''}</div></div>`; }).join('')}</div></section>`;
 }
 function summary() {
-  const A = attention(), I = ideas(), held = D.tickers.some(t => t.group === 'held');
+  const A = attention(), I = ideas(), held = heldTickers().length > 0, pf = ovPortfolio();
   const red = A.filter(a => a.lvl === 'red').length;
   const head = A.length ? `${A.length} holding${A.length > 1 ? 's' : ''} need${A.length > 1 ? '' : 's'} attention${I.list.length ? `, and ${I.list.length} buy idea${I.list.length > 1 ? 's' : ''}` : ''}`
     : I.list.length ? `${held ? 'Holdings look fine. ' : ''}${I.list.length} buy idea${I.list.length > 1 ? 's' : ''} today` : `${held ? 'Holdings look fine' : 'A quiet day'}: nothing to act on`;
-  return `<section class="sec" style="margin-top:28px"><h1>${esc(head)}</h1>
+  return `<section class="sec" style="margin-top:28px">${pf ? `<div class="mute" style="font-size:14px;margin-bottom:6px">${esc(pf.name)}${fin(pf.value) ? ` · ${money(pf.value, 0)}` : ''}${fin(pf.ret) ? ` · <span class="${tone(pf.ret)}">${pct(pf.ret)}</span> since ${esc(dlabel(pf.series?.[0]?.[0]))}` : ''} · <a href="#pf-${esc(pf.portfolio_id)}">portfolio details →</a></div>` : ''}<h1>${esc(head)}</h1>
     <p class="sub">Calls from the ${esc(dlabel(D.as_of, true))} close. Warnings on holdings come first, then the best buy ideas, each with its reasoning.</p>
     ${A.length ? `<div class="sechead" style="margin-top:24px"><h2>Needs attention</h2><span class="mute" style="font-size:13px">${red ? `${red} sell call${red > 1 ? 's' : ''}` : 'cautions'}</span></div><div class="acts">${A.map(a => actCard(a, a.lvl)).join('')}</div>`
       : held ? '' : `<div class="empty" style="margin-top:20px">No holdings set, so there's nothing to warn about. Add positions on the Holdings tab of ${D.settings?.sheet_url ? `<a href="${esc(D.settings.sheet_url)}" target="_blank" rel="noopener">your sheet</a>` : 'your sheet'} and they're checked first every day.</div>`}
     <div class="sechead" style="margin-top:28px"><h2>Buy ideas</h2><span class="mute" style="font-size:13px">${esc(I.level)} · ranked by confidence × size of move, 1-month view</span></div>
-    ${I.list.length ? `<div class="acts">${I.list.map(x => actCard({...x, act: 'Consider buying', by: I.by}, 'up')).join('')}</div>` : '<div class="empty">No buy calls today. Waiting is a valid call.</div>'}
+    ${I.list.length ? `<div class="acts">${I.list.map(x => actCard({...x, act: x.act || 'Consider buying', by: I.by}, 'up')).join('')}</div>` : '<div class="empty">No buy calls today. Waiting is a valid call.</div>'}
   </section>${scoreCards()}`;
 }
 function cronPT(c) {
@@ -587,10 +618,27 @@ function stageCard(s) {
     <div>${perf || (s.daily?.length > 1 ? '' : '<span class="mute" style="font-size:13px">—</span>')}${s.daily?.length > 1 ? `<div class="fig" data-pspark="${esc(s.key)}" style="height:40px;margin-top:8px"></div><div class="mute" style="font-size:12px">pass rate, last ${s.daily.length} sessions</div>` : ''}</div>
   </div>`;
 }
+/* A small Markdown subset for docs/how-it-works.md: ## headings, paragraphs, - and 1. lists, **bold**, _italic_. */
+function md(src) {
+  const inline = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|\W)_(.+?)_(?=\W|$)/g, '$1<i>$2</i>');
+  const out = []; let list = null, para = [];
+  const flush = () => { if (para.length) { out.push(`<p>${inline(para.join(' '))}</p>`); para = []; } if (list) { out.push(`</${list}>`); list = null; } };
+  for (const line of src.split('\n')) {
+    const h = line.match(/^(#{2,3}) (.*)/), ul = line.match(/^- (.*)/), ol = line.match(/^\d+\. (.*)/);
+    if (h) { flush(); out.push(`<h3>${inline(h[2])}</h3>`); }
+    else if (ul || ol) { if (para.length) { out.push(`<p>${inline(para.join(' '))}</p>`); para = []; } const tag = ul ? 'ul' : 'ol'; if (list !== tag) { if (list) out.push(`</${list}>`); out.push(`<${tag}>`); list = tag; } out.push(`<li>${inline((ul || ol)[1])}</li>`); }
+    else if (!line.trim()) flush();
+    else if (list && /^\s+/.test(line)) { out[out.length - 1] = out[out.length - 1].replace(/<\/li>$/, ' ' + inline(line.trim()) + '</li>'); }
+    else para.push(line.trim());
+  }
+  flush();
+  return out.join('');
+}
 function vProcess() {
   const P = D.process || [], H = D.health, S = D.settings || {};
   const val = v => Array.isArray(v) ? v.join(', ') : typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v);
   return `<h1>Process</h1><p class="sub">The path every stock takes, stage by stage: how many names arrive, how many pass, what was set aside and why, and how each stage is performing. Below that, the health checks and every setting you control.</p>
+  ${D.how_it_works ? `<section class="sec"><details class="panel howto" open><summary><h2 style="display:inline">How it works</h2> <span class="mute" style="font-size:13px">The logic in plain words. Tell us where it's wrong.</span></summary><div class="md">${md(D.how_it_works.replace(/^# .*\n/, ''))}</div></details></section>` : ''}
   <section class="sec"><div class="flow">${P.map((s, i) => (i ? '<div class="link"></div>' : '') + stageCard(s)).join('')}</div></section>
   ${H ? `<section class="sec"><div class="sechead"><h2>Health checks</h2><span class="mute" style="font-size:13px">${esc(HWORD[H.overall])}</span></div>
     <div class="scroll"><table class="htab"><tbody>${H.checks.map(c => `<tr><td style="width:24px"><span class="dot ${HST[c.state]}"></span></td><td><b>${esc(c.label)}</b></td><td>${esc(c.reading)}${c.detail ? `<div class="mute" style="font-size:13px">${esc(c.detail)}</div>` : ''}${c.url ? `<div style="font-size:13px"><a href="${esc(c.url)}" target="_blank" rel="noopener">Open the alert on GitHub →</a></div>` : ''}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
@@ -613,7 +661,9 @@ function vPortfolios(id) {
   const P = D.portfolios || [];
   if (!P.length) return `<h1>Portfolios</h1><div class="empty sec"><b>No portfolios plugged in yet</b>Each portfolio is its own Google Sheet (a Policy tab and a Transactions tab). Plug one in on the Portfolios tab of ${D.settings?.sheet_url ? `<a href="${esc(D.settings.sheet_url)}" target="_blank" rel="noopener">your control sheet</a>` : 'your control sheet'} and it shows here after the next run, with its holdings, today's advice and its value over time.</div>`;
   const p = P.find(x => x.portfolio_id === id) || P.find(x => x.portfolio_id === pfSel) || P[0];
-  const pol = p.policy || {}, edge = fin(p.ret) && fin(p.bench_ret) ? p.ret - p.bench_ret : null;
+  const judge = p.kind === 'judge', M = p.metrics || {};
+  const ret = fin(M.return) ? M.return : p.ret, bret = fin(M.bench_return) ? M.bench_return : p.bench_ret;
+  const pol = p.policy || {}, edge = fin(ret) && fin(bret) ? ret - bret : null;
   const invested = fin(p.value) && fin(p.cash) ? p.value - p.cash : null;
   const FRACK = new Set(['min_confidence', 'max_position', 'max_sector', 'cash_reserve', 'stop_loss', 'take_profit']);
   const HZ = {10: '2 weeks', 20: '1 month', 60: '3 months'};
@@ -623,17 +673,19 @@ function vPortfolios(id) {
     .map(([k, v]) => `<span class="chip">${esc(k.replace(/_/g, ' '))}: ${esc(polVal(k, v))}</span>`).join('');
   return `<div class="sechead" style="align-items:center"><h1>${esc(p.name)}</h1>
     ${P.length > 1 ? `<div class="seg" role="group" aria-label="Portfolio">${P.map(x => `<button type="button" data-pf="${esc(x.portfolio_id)}" aria-pressed="${x.portfolio_id === p.portfolio_id}">${esc(x.name)}${x.active ? '' : ' (off)'}</button>`).join('')}</div>` : ''}</div>
-  <p class="sub">${[p.account_type, p.style, p.owner ? 'owner ' + p.owner : ''].filter(Boolean).map(esc).join(' · ')}${p.as_of ? ` · as of the ${esc(dlabel(p.as_of, true))} close` : ''}. Positions come from this portfolio's own sheet; the advice applies its policy to the evaluator's calls.</p>
+  <p class="sub">${judge ? `Paper book managed by the judge (${esc(p.manager)}) from ${money(p.starting_cash, 0)} on ${esc(dlabel(p.first_seen, true))}. Every buy, sell, size and stop is its own; fills follow the same paper rules as every book (next open plus slippage, stops on the day's low). Nothing in this book feeds the predictions.` : `${[p.account_type, p.style, p.owner ? 'owner ' + p.owner : ''].filter(Boolean).map(esc).join(' · ')}${p.as_of ? ` · as of the ${esc(dlabel(p.as_of, true))} close` : ''}. Positions come from this portfolio's transactions; the advice applies its policy to the evaluator's calls.`}</p>
   ${polChips ? `<div class="chips" style="margin-top:10px">${polChips}</div>` : ''}
   ${pol.instructions ? `<blockquote class="panel" style="margin:12px 0 0;padding:12px 16px;font-size:14px;white-space:pre-line;border-left:3px solid var(--acc)"><span class="mute" style="font-size:12px">Policy instructions</span><br>${esc(pol.instructions)}</blockquote>` : ''}
   <div class="kpis" style="margin-top:22px">
     <div class="kpi"><div class="l">Value</div><div class="v">${money(p.value, 0) || '—'}</div><div class="d mute">CAD</div></div>
     <div class="kpi"><div class="l">Invested</div><div class="v">${money(invested, 0) || '—'}</div><div class="d mute">${p.holdings.length} positions</div></div>
     <div class="kpi"><div class="l">Cash</div><div class="v">${money(p.cash, 0) || '—'}</div><div class="d mute">${fin(p.cash) && p.value ? pct(p.cash / p.value, 0, false) + ' of value' : ''}</div></div>
-    <div class="kpi"><div class="l">Since ${esc(dlabel(p.series?.[0]?.[0]))}</div><div class="v ${tone(p.ret)}">${pct(p.ret) || '—'}</div><div class="d ${tone(edge)}">${fin(edge) ? `${edge > 0 ? '+' : ''}${(edge * 100).toFixed(1)} pts vs XIU` : ''}</div></div>
+    <div class="kpi"><div class="l">Since ${esc(dlabel(p.series?.[0]?.[0]))}</div><div class="v ${tone(ret)}">${pct(ret) || '—'}</div><div class="d ${tone(edge)}">${fin(edge) ? `${edge > 0 ? '+' : ''}${(edge * 100).toFixed(1)} pts vs XIU` : ''}</div></div>
   </div>
+  ${pfMetrics(p)}
   ${p.series?.length > 1 ? `<section class="sec"><div class="sechead"><h2>Value over time</h2><span class="mute" style="font-size:13px">Dotted: XIU over the same days, scaled to the starting value</span></div><div class="fig" id="pfchart" style="height:260px"></div></section>` : ''}
-  <section class="sec"><div class="sechead"><h2>Today's advice</h2><span class="mute" style="font-size:13px">${p.advice_as_of ? esc(dlabel(p.advice_as_of, true)) : ''}</span></div>
+  ${judge ? judgeSections(p) : ''}
+  <section class="sec" ${judge ? 'hidden' : ''}><div class="sechead"><h2>Today's advice</h2><span class="mute" style="font-size:13px">${p.advice_as_of ? esc(dlabel(p.advice_as_of, true)) : ''}</span></div>
     ${p.advice.filter(a => a.action !== 'pass').length ? `<div class="acts">${p.advice.filter(a => a.action !== 'pass').map(a => { const t = D.bySym[a.symbol];
       return `<div class="act ${ACT[a.action] === 'sell' ? 'red' : ACT[a.action] === 'buy' ? 'up' : ''}" ${t ? `data-go="${esc(slug(a.symbol))}"` : ''}>
         <div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><span class="do">${esc(a.action[0].toUpperCase() + a.action.slice(1))}${a.shares ? ` ${num(a.shares, 0)} sh` : ''}</span><b>${esc(short(a.symbol))}</b></div>
@@ -644,9 +696,63 @@ function vPortfolios(id) {
       </div>`; }).join('')}</div>` : '<div class="empty">No trades advised today. Holding is a valid call.</div>'}
   </section>
   <section class="sec"><div class="sechead"><h2>Holdings</h2></div>
-    ${p.holdings.length ? `<div class="scroll"><table class="mtab"><thead><tr><th>Ticker</th><th>Shares</th><th>Cost base</th><th>Price</th><th>Value (CAD)</th><th>Gain</th><th>Weight</th></tr></thead><tbody>
-      ${p.holdings.map(h => `<tr ${D.bySym[h.symbol] ? `class="row" tabindex="0" data-go="${esc(slug(h.symbol))}" style="cursor:pointer"` : ''}><td><b>${esc(short(h.symbol))}</b> <span class="mute">${esc(D.bySym[h.symbol]?.name || '')}</span></td><td class="num">${num(h.shares, 0)}</td><td class="num">${money(h.acb)}</td><td class="num">${money(h.price)}${h.currency && h.currency !== 'CAD' ? ' ' + esc(h.currency) : ''}</td><td class="num">${money(h.value_cad, 0)}</td><td class="num ${tone(h.gain)}">${pct(h.gain)}</td><td class="num">${pct(h.weight, 0, false)}</td></tr>`).join('')}
+    ${p.holdings.length ? `<div class="scroll"><table class="mtab"><thead><tr><th>Ticker</th><th>Shares</th><th>Cost base</th><th>Price</th><th>Value (CAD)</th><th>Gain</th><th>Weight</th>${judge ? '<th>Stop</th>' : ''}</tr></thead><tbody>
+      ${p.holdings.map(h => `<tr ${D.bySym[h.symbol] ? `class="row" tabindex="0" data-go="${esc(slug(h.symbol))}" style="cursor:pointer"` : ''}><td><b>${esc(short(h.symbol))}</b> <span class="mute">${esc(D.bySym[h.symbol]?.name || '')}</span></td><td class="num">${num(h.shares, 0)}</td><td class="num">${money(h.acb)}</td><td class="num">${money(h.price)}${h.currency && h.currency !== 'CAD' ? ' ' + esc(h.currency) : ''}</td><td class="num">${money(h.value_cad, 0)}</td><td class="num ${tone(h.gain)}">${pct(h.gain)}</td><td class="num">${pct(h.weight, 0, false)}</td>${judge ? `<td class="num">${fin(h.stop) ? money(h.stop) : '<span class="mute">none</span>'}</td>` : ''}</tr>`).join('')}
     </tbody></table></div>` : '<div class="empty">All cash.</div>'}
+  </section>
+  ${tradeHistory(p)}`;
+}
+/* Performance over time: the same measures for every portfolio. Returns are time-weighted, so deposits don't count as gains. */
+function pfMetrics(p) {
+  const M = p.metrics || {}; if (!fin(M.sessions)) return '';
+  const k = (l, v, d = '', cls = '') => `<div class="kpi"><div class="l">${l}</div><div class="v ${cls}">${v}</div><div class="d mute">${d}</div></div>`;
+  const cells = [
+    k('Time-weighted return', pct(M.return) || '—', `${M.sessions} session${M.sessions === 1 ? '' : 's'}`, tone(M.return)),
+    k('XIU, same days', pct(M.bench_return) || '—', fin(M.excess) ? `${M.excess > 0 ? '+' : ''}${(M.excess * 100).toFixed(1)} pts vs XIU` : ''),
+    k('Max drawdown', fin(M.max_drawdown) ? pct(M.max_drawdown) : '—', fin(M.bench_max_drawdown) ? `XIU ${pct(M.bench_max_drawdown)}` : '', fin(M.max_drawdown) && M.max_drawdown < 0 ? 'down' : ''),
+    k('From the peak now', fin(M.drawdown) ? pct(M.drawdown) : '—', fin(M.worst_day) ? `worst day ${pct(M.worst_day)}` : ''),
+    k('Volatility', fin(M.volatility) ? pct(M.volatility, 0, false) : '—', fin(M.sharpe) ? `Sharpe ${M.sharpe.toFixed(2)} (annualized)` : 'needs 10 sessions'),
+    k('Cash, average', fin(M.cash_share) ? pct(M.cash_share, 0, false) : '—', fin(M.cash_now) ? `${pct(M.cash_now, 0, false)} now (cash drag)` : ''),
+    k('Turnover', fin(M.turnover) ? `${M.turnover.toFixed(2)}×` : '—', 'traded ÷ average value'),
+  ];
+  if (p.kind === 'judge') cells.push(k('Stops', `${M.stops_hit || 0} hit`, `${M.stops_lowered || 0} lowered (loosened) of ${M.stops_set || 0} set`),
+    k('Judge calls', num(M.ai_calls || 0, 0), fin(M.ai_cost_usd) ? `$${M.ai_cost_usd.toFixed(2)} USD so far` : ''));
+  return `<section class="sec"><div class="sechead"><h2>Performance</h2><span class="mute" style="font-size:13px">Time-weighted, so deposits and withdrawals don't count as gains</span></div><div class="kpis">${cells.join('')}</div></section>`;
+}
+function tradeHistory(p) {
+  const T = p.trades || [];
+  const TY = {buy: 'Buy', sell: 'Sell', opening: 'Opening position', transfer_out: 'Transfer out', deposit: 'Deposit', withdrawal: 'Withdrawal', dividend: 'Dividend', interest: 'Interest', fee: 'Fee', adjustment: 'Adjustment', split: 'Split'};
+  return `<section class="sec"><div class="sechead"><h2>Trade history</h2><span class="mute" style="font-size:13px">${T.length ? `${T.length} most recent, newest first` : ''}</span></div>
+    ${T.length ? `<div class="scroll"><table class="mtab"><thead><tr><th>Date</th><th>Type</th><th>Ticker</th><th>Shares</th><th>Price</th><th>Fees</th><th>Cash</th></tr></thead><tbody>
+      ${T.map(t => `<tr><td class="num">${esc(t.date)}</td><td>${esc(TY[t.type] || t.type)}</td><td>${t.symbol ? `<b>${esc(short(t.symbol))}</b>` : ''}</td><td class="num">${fin(t.shares) ? num(t.shares, 0) : ''}</td><td class="num">${fin(t.price) ? money(t.price) : ''}</td><td class="num">${fin(t.fees) && t.fees ? money(t.fees) : ''}</td><td class="num ${tone(t.amount)}">${fin(t.amount) ? money(t.amount, 0) : ''}${t.currency && t.currency !== 'CAD' ? ' ' + esc(t.currency) : ''}</td></tr>`).join('')}
+    </tbody></table></div>` : '<div class="empty">No trades yet.</div>'}</section>`;
+}
+/* The Judge's Portfolio: orders waiting for the next open and its full decision log, as written. */
+function judgeSections(p) {
+  const W = p.pending || [], L = p.decisions || [];
+  const KIND = {summary: 'Summary', order: 'Order', stop: 'Stop', advice: 'Advice', 'stop-hit': 'Stop hit'};
+  const ADV = {buy_recommendation: 'buy idea', stop: 'stop', exit_plan: 'exit plan', target: 'target', protective_put: 'protective put (advice only)', watch: 'watch', other: 'note'};
+  const days = [...new Set(L.map(d => d.as_of))];
+  const row = d => {
+    const rej = (d.status || '').startsWith('rejected');
+    const what = d.kind === 'order' ? `${esc(d.action)} ${num(d.shares || 0, 0)} ${esc(short(d.symbol || ''))}${d.order_type === 'limit' && fin(d.limit_price) ? ` limit ${money(d.limit_price)}` : ''}`
+      : d.kind === 'stop' ? `${esc(short(d.symbol || ''))} stop ${fin(d.stop_price) ? money(d.stop_price) : 'removed'}`
+      : d.kind === 'stop-hit' ? `${esc(short(d.symbol || ''))} stop ${money(d.stop_price)} hit`
+      : d.kind === 'advice' ? `${d.symbol ? esc(short(d.symbol)) + ' · ' : ''}${esc(ADV[d.action] || d.action || '')}` : '';
+    const cited = d.basis && (d.basis.cited || d.basis.market_view);
+    return `<div class="act ${rej ? 'red' : d.kind === 'order' ? (d.action === 'buy' ? 'up' : 'red') : ''}" style="cursor:default">
+      <div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><span class="do">${esc(KIND[d.kind] || d.kind)}</span>${rej ? '' : `<span class="mute" style="font-size:12px">${esc(d.status || '')}</span>`}</div>
+      ${rej ? `<div class="chips"><span class="chip caution">${esc(d.status)}</span></div>` : ''}
+      ${what ? `<div class="num" style="font-size:14px">${what}${fin(d.ref_price) ? ` <span class="mute">· last ${money(d.ref_price)}</span>` : ''}</div>` : ''}
+      ${d.text ? `<div class="why">${esc(d.text)}</div>` : ''}
+      ${cited ? `<div class="mute" style="font-size:12px">${d.kind === 'summary' ? 'Market view' : 'Prediction cited'}: ${esc(cited)}</div>` : ''}
+    </div>`;
+  };
+  return `<section class="sec"><div class="sechead"><h2>Orders for the next open</h2></div>
+    ${W.length ? `<div class="chips">${W.map(o => `<span class="chip">${esc(o.side)} ${o.shares ? num(o.shares, 0) + ' ' : ''}${esc(short(o.symbol))}${o.order_type && o.order_type !== 'market' ? ' · ' + esc(o.order_type) : ''}${fin(o.limit_price) ? ' ' + money(o.limit_price) : ''}</span>`).join('')}</div>` : '<div class="empty">None waiting.</div>'}
+  </section>
+  <section class="sec"><div class="sechead"><h2>Decision log</h2><span class="mute" style="font-size:13px">Written when decided, never edited</span></div>
+    ${days.length ? days.map(day => `<details ${day === days[0] ? 'open' : ''} style="margin-bottom:10px"><summary><b>${esc(dlabel(day, true))}</b> <span class="mute">${L.filter(d => d.as_of === day).length} entries</span></summary><div class="acts" style="margin-top:8px">${L.filter(d => d.as_of === day).sort((a, b) => a.decision_id - b.decision_id).map(row).join('')}</div></details>`).join('') : '<div class="empty">No decisions yet. The judge makes its first ones on its first run.</div>'}
   </section>`;
 }
 function mountPortfolio() {
@@ -658,7 +764,7 @@ function mountPortfolio() {
 
 /* ---------- views ---------- */
 function vOverview() {
-  const held = D.tickers.filter(t => t.group === 'held');
+  const held = heldTickers(), pfo = ovPortfolio();
   const watch = held.length ? held : D.tickers.filter(t => t.group === 'watch');
   const b = D.bench, rg = D.regime || {};
   const above = watch.filter(t => (sv(t, 'trend_ma.pct_vs_sma200') ?? -1) >= 0).length;
@@ -666,11 +772,12 @@ function vOverview() {
   const mktSentence = fin(rg.bench_pct_vs_sma200)
     ? `The TSX is ${rg.bench_pct_vs_sma200 >= 0 ? 'above' : 'below'} its 200-day average by ${pct(Math.abs(rg.bench_pct_vs_sma200), 1, false)} and ${rg.bench_ret_20d >= 0 ? 'up' : 'down'} ${pct(Math.abs(rg.bench_ret_20d), 1, false)} over 20 sessions. `
     : '';
-  const posVal = held.reduce((s, t) => s + (t.position_value || 0), 0);
-  const known = held.filter(t => t.position_value).length;
+  const posVal = pfo ? pfo.holdings.reduce((s, h) => s + (h.value_cad || 0), 0) : held.reduce((s, t) => s + (t.position_value || 0), 0);
+  const known = pfo ? pfo.holdings.length : held.filter(t => t.position_value).length;
   const mv = D.market_view?.market_view;
   return `
   ${healthBar()}
+  ${pfPicker()}
   ${summary()}
   <section class="hero" style="margin-top:40px">
     <div>
@@ -686,7 +793,7 @@ function vOverview() {
     <div class="kpi"><div class="l">TSX vs 200-day</div><div class="v ${tone(rg.bench_pct_vs_sma200)}">${pct(rg.bench_pct_vs_sma200) || '—'}</div><div class="d mute">trend regime</div></div>
     <div class="kpi"><div class="l">TSX 20-day return</div><div class="v ${tone(rg.bench_ret_20d)}">${pct(rg.bench_ret_20d) || '—'}</div><div class="d mute">momentum</div></div>
     <div class="kpi"><div class="l">TSX volatility</div><div class="v">${pct(rg.bench_vol_20d, 1, false) || '—'}</div><div class="d mute">20-day, annualized</div></div>
-    ${known ? `<div class="kpi"><div class="l">Known positions</div><div class="v">${money(posVal, 0)}</div><div class="d mute">${known} of ${held.length} with share counts</div></div>` : ''}
+    ${known ? `<div class="kpi"><div class="l">${pfo ? 'Invested' : 'Known positions'}</div><div class="v">${money(posVal, 0)}</div><div class="d mute">${pfo ? `${known} positions in ${esc(pfo.name)}` : `${known} of ${held.length} with share counts`}</div></div>` : ''}
   </div>
 
   ${funnelBlock()}
@@ -752,7 +859,7 @@ function card(t) {
       <span>RSI 14<b>${num(sv(t, 'rsi.rsi14'), 0) || '—'}</b></span>
       <span>vs TSX 60d<b class="${tone(sv(t, 'relative_strength.excess_ret_60d'))}">${pct(sv(t, 'relative_strength.excess_ret_60d')) || '—'}</b></span></div>
     ${chips(t.readings.filter(r => r.k !== 'trend200'), 3)}
-    <div style="margin-top:auto;display:flex;flex-direction:column;gap:8px">${projStrip(t)}<div class="call" style="border-top:0;padding-top:0">${callPill(t)}${t.shares ? `<span class="num">${num(t.shares, 0)} sh</span>` : ''}</div></div>
+    <div style="margin-top:auto;display:flex;flex-direction:column;gap:8px">${projStrip(t)}<div class="call" style="border-top:0;padding-top:0">${callPill(t)}${(() => { const pf = ovPortfolio(), sh = pf ? pf.holdings.find(h => h.symbol === t.symbol)?.shares : t.shares; return sh ? `<span class="num">${num(sh, 0)} sh</span>` : ''; })()}</div></div>
   </button>`;
 }
 let tGroup = store.get('me-group') || 'all', tSort = {k: 'group', dir: 1};
@@ -1075,7 +1182,7 @@ document.addEventListener('click', e => {
   const tg = e.target.closest('[data-tog]'); if (tg) { chartState[tg.dataset.tog] = !chartState[tg.dataset.tog]; render(); return; }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('tr.row')) location.hash = 't-' + e.target.dataset.go; });
-document.addEventListener('change', e => { if (e.target.id === 'pick') location.hash = 't-' + e.target.value; });
+document.addEventListener('change', e => { if (e.target.id === 'pick') location.hash = 't-' + e.target.value; if (e.target.id === 'ovpf') { ovPf = e.target.value; store.set('me-ovpf', ovPf); render(); } });
 addEventListener('hashchange', render);
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', paintThemeBtn);
 
